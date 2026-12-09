@@ -17,10 +17,13 @@ final class PhoneModel: ObservableObject {
     @Published private(set) var status: Status = .unpaired
     @Published private(set) var isPaired = false
     @Published private(set) var lastChallengeAt: Date?
-    /// Heure où le lien avec le Mac a été perdu alors que le canal chiffré était ouvert.
-    /// Simple déduction locale, aucun message du Mac : sans iPhone, le Mac passe en Doute
-    /// puis se verrouille (~15 s), sauf pause en cours ou verrouillage non effectif [D6].
-    @Published private(set) var macLikelyLockedSince: Date?
+    /// Depuis quand le Mac est (probablement) verrouillé. Reste affiché jusqu'à ce que le Mac
+    /// annonce qu'il est déverrouillé, même après la reconnexion.
+    /// - Lien perdu pendant une session chiffrée : déduction locale (`macLockConfirmed` false).
+    ///   Sans iPhone, le Mac se verrouille ~15 s plus tard, sauf pause ou échec [D6].
+    /// - Trame macState reçue sur le canal : état annoncé par le Mac (`macLockConfirmed` true).
+    @Published private(set) var macLockedSince: Date?
+    @Published private(set) var macLockConfirmed = false
     @Published private(set) var hardwareBacked = IdentityKeys.hasSecureEnclave
     @Published private(set) var isPairingPending = false
     @Published var errorMessage: String?
@@ -115,8 +118,9 @@ final class PhoneModel: ObservableObject {
 
     private func centralChanged(_ connected: Bool) {
         // Lien perdu pendant une session sécurisée : le Mac va se verrouiller.
-        if !connected, status == .secured, isPaired {
-            macLikelyLockedSince = Date()
+        if !connected, status == .secured, isPaired, macLockedSince == nil {
+            macLockedSince = Date()
+            macLockConfirmed = false
             journal("Lien perdu avec le Mac : il est probablement verrouillé")
         }
         // Chaque connexion est une nouvelle session : on oublie l'ancien canal.
@@ -140,6 +144,7 @@ final class PhoneModel: ObservableObject {
         case .handshakeInit: handleInit(frame)
         case .handshakeFinish: handleFinish(frame)
         case .challenge: handleChallenge(frame)
+        case .macState: handleMacState(frame)
         default: return // types que l'iPhone ne reçoit jamais
         }
     }
@@ -188,7 +193,6 @@ final class PhoneModel: ObservableObject {
             }
             channel = SecureChannel(keys: keys)
             status = .secured
-            macLikelyLockedSince = nil
             journal("Handshake : réussi, canal chiffré ouvert")
         } catch {
             // Mauvais Mac ou attaque : pas de canal, donc aucune réponse aux défis [S2].
@@ -206,6 +210,22 @@ final class PhoneModel: ObservableObject {
             lastChallengeAt = Date()
         } catch {
             // Rejeu, altération, mauvaise session : ignoré [T1][T2].
+        }
+    }
+
+    /// État annoncé par le Mac. N'a qu'un effet d'affichage.
+    private func handleMacState(_ frame: Frame) {
+        guard let channel, let plaintext = try? channel.open(frame),
+              let state = try? MacLockState(plaintext: plaintext) else { return } // [T1][T2][E6]
+        switch state {
+        case .locked:
+            if macLockedSince == nil { macLockedSince = Date() }
+            macLockConfirmed = true
+            journal("Mac : session verrouillée")
+        case .unlocked:
+            if macLockedSince != nil { journal("Mac : session déverrouillée") }
+            macLockedSince = nil
+            macLockConfirmed = false
         }
     }
 
@@ -248,7 +268,8 @@ final class PhoneModel: ObservableObject {
             try? IdentityKeys.delete(account: Account.biometric)
             self.ble.stop()
             self.isPairingPending = false
-            self.macLikelyLockedSince = nil
+            self.macLockedSince = nil
+            self.macLockConfirmed = false
             journal("Désappairage : clés et Mac effacés")
             self.isPaired = false
             self.status = .unpaired

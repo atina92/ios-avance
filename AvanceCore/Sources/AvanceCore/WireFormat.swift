@@ -51,11 +51,15 @@ public enum MessageType: UInt8, CaseIterable, Sendable {
     /// iPhone -> Mac : signature de la clé Face ID sur la demande de désappairage (64 + 16 de tag).
     case unpairRequest = 0x20
 
+    // État du Mac, chiffré.
+    /// Mac -> iPhone : session verrouillée ou non (16 octets, voir MacLockState) + 16 de tag.
+    case macState = 0x30
+
     /// true si la charge est un chiffré AES-GCM (compteur >= 1 exigé).
     public var isEncrypted: Bool {
         switch self {
         case .handshakeInit, .handshakeResponse, .handshakeFinish, .pairingResponse: return false
-        case .challenge, .challengeResponse, .unpairRequest: return true
+        case .challenge, .challengeResponse, .unpairRequest, .macState: return true
         }
     }
 
@@ -68,6 +72,7 @@ public enum MessageType: UInt8, CaseIterable, Sendable {
         case .pairingResponse: return 65 + 32 + 65 + 65 + 64 + 32
         case .challenge, .challengeResponse: return 16 + 16
         case .unpairRequest: return 64 + 16
+        case .macState: return 16 + 16
         }
     }
 }
