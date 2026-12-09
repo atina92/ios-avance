@@ -17,6 +17,10 @@ final class PhoneModel: ObservableObject {
     @Published private(set) var status: Status = .unpaired
     @Published private(set) var isPaired = false
     @Published private(set) var lastChallengeAt: Date?
+    /// Heure où le lien avec le Mac a été perdu alors que le canal chiffré était ouvert.
+    /// Simple déduction locale, aucun message du Mac : sans iPhone, le Mac passe en Doute
+    /// puis se verrouille (~15 s), sauf pause en cours ou verrouillage non effectif [D6].
+    @Published private(set) var macLikelyLockedSince: Date?
     @Published private(set) var hardwareBacked = IdentityKeys.hasSecureEnclave
     @Published private(set) var isPairingPending = false
     @Published var errorMessage: String?
@@ -110,6 +114,11 @@ final class PhoneModel: ObservableObject {
     }
 
     private func centralChanged(_ connected: Bool) {
+        // Lien perdu pendant une session sécurisée : le Mac va se verrouiller.
+        if !connected, status == .secured, isPaired {
+            macLikelyLockedSince = Date()
+            journal("Lien perdu avec le Mac : il est probablement verrouillé")
+        }
         // Chaque connexion est une nouvelle session : on oublie l'ancien canal.
         channel?.close()
         channel = nil
@@ -179,6 +188,7 @@ final class PhoneModel: ObservableObject {
             }
             channel = SecureChannel(keys: keys)
             status = .secured
+            macLikelyLockedSince = nil
             journal("Handshake : réussi, canal chiffré ouvert")
         } catch {
             // Mauvais Mac ou attaque : pas de canal, donc aucune réponse aux défis [S2].
@@ -238,6 +248,7 @@ final class PhoneModel: ObservableObject {
             try? IdentityKeys.delete(account: Account.biometric)
             self.ble.stop()
             self.isPairingPending = false
+            self.macLikelyLockedSince = nil
             journal("Désappairage : clés et Mac effacés")
             self.isPaired = false
             self.status = .unpaired
