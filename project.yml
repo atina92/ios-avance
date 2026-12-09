@@ -1,0 +1,49 @@
+# Solution de secours : si Avance.xcodeproj ne s'ouvre pas (Xcode < 16),
+# régénérer le projet avec XcodeGen : `brew install xcodegen && xcodegen`.
+name: Avance
+options:
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+packages:
+  AvanceCore:
+    path: AvanceCore
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Avance:
+    type: application
+    platform: iOS
+    sources: [Apps/iOS/Sources]
+    dependencies:
+      - package: AvanceCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fr.m2.avance.ios
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Apps/iOS/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Avance
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Avance utilise le Bluetooth pour prouver au Mac que vous êtes à proximité."
+        INFOPLIST_KEY_NSCameraUsageDescription: "La caméra sert à scanner le QR d'appairage affiché par le Mac."
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Face ID protège l'appairage et le désappairage."
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        TARGETED_DEVICE_FAMILY: 1
+  AvanceAgent:
+    type: application
+    platform: macOS
+    sources: [Apps/macOS/Sources]
+    dependencies:
+      - package: AvanceCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fr.m2.avance.mac
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSUIElement: NO
+        INFOPLIST_KEY_CFBundleDisplayName: "Avance Agent"
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "L'agent Avance utilise le Bluetooth pour vérifier que votre iPhone est à proximité."
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: YES
