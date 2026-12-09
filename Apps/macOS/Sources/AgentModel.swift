@@ -276,7 +276,7 @@ final class AgentModel: ObservableObject {
             journal("Verrouillage du Mac")
             ScreenLocker.lock()
             ScreenLocker.verifyLock { [weak self] in
-                self?.warnings.append("Le verrouillage n'a pas pris effet : vérifiez « Exiger le mot de passe immédiatement ».")
+                self?.warnings.append("Le verrouillage n'a pas pris effet : verrouillez à la main (⌃⌘Q) et envoyez le journal (D6).")
             }
         }
     }

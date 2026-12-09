@@ -1,4 +1,5 @@
 import CoreGraphics
+import Darwin
 import Foundation
 import os
 
@@ -10,10 +11,42 @@ import os
 enum ScreenLocker {
     private static let log = Logger(subsystem: "fr.m2.avance.mac", category: "lock")
 
-    /// Éteint l'écran ; avec « mot de passe immédiatement », la session est alors verrouillée.
+    /// Verrouille vraiment la session, puis éteint l'écran.
+    ///
+    /// [D6] `pmset displaysleepnow` seul ne fait qu'éteindre l'écran : la session n'est
+    /// verrouillée que si « Exiger le mot de passe… » vaut « Immédiatement ». Avec un délai
+    /// (réglage par défaut fréquent), le Mac se met en veille mais reste ouvert.
+    /// On appelle donc d'abord la fonction qu'utilise le menu Pomme > Verrouiller l'écran
+    /// (⌃⌘Q) : `SACLockScreenImmediate`, qui verrouille quel que soit ce réglage.
     static func lock() {
         log.notice("verrouillage demandé")
+        if lockScreenImmediate() {
+            journal("Verrouillage : session verrouillée (SACLockScreenImmediate)")
+        } else {
+            journal("Verrouillage : SACLockScreenImmediate indisponible, repli sur la veille de l'écran")
+        }
         run("/usr/bin/pmset", ["displaysleepnow"])
+    }
+
+    /// `SACLockScreenImmediate` vient du framework privé login.framework (celui du menu
+    /// Pomme). Chargé dynamiquement : s'il disparaît dans une future version de macOS,
+    /// l'agent ne plante pas, il renvoie false et on retombe sur la veille de l'écran.
+    /// [E5] Aucun droit particulier : l'appel agit sur la session de l'utilisateur courant.
+    private static func lockScreenImmediate() -> Bool {
+        typealias LockFunction = @convention(c) () -> Int32
+        let path = "/System/Library/PrivateFrameworks/login.framework/Versions/Current/login"
+        guard let handle = dlopen(path, RTLD_LAZY) else {
+            log.error("login.framework introuvable")
+            return false
+        }
+        guard let symbol = dlsym(handle, "SACLockScreenImmediate") else {
+            log.error("SACLockScreenImmediate introuvable")
+            return false
+        }
+        let lockNow = unsafeBitCast(symbol, to: LockFunction.self)
+        let status = lockNow()
+        if status != 0 { log.error("SACLockScreenImmediate a renvoyé \(status)") }
+        return status == 0
     }
 
     /// true si la session est verrouillée (clé CGSSessionScreenIsLocked de la session courante).
@@ -22,14 +55,17 @@ enum ScreenLocker {
         return (dict["CGSSessionScreenIsLocked"] as? Bool) ?? false
     }
 
-    /// [D6] Après un verrouillage, vérifie qu'il a vraiment pris. Sinon, seconde tentative
-    /// par l'économiseur d'écran, et `onFailure` pour alerter l'utilisateur.
+    /// [D6] Après un verrouillage, vérifie qu'il a vraiment pris. Sinon, seconde tentative,
+    /// puis `onFailure` pour alerter l'utilisateur si la session n'est toujours pas verrouillée.
     static func verifyLock(after delay: TimeInterval = 3, onFailure: @escaping () -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             guard !isSessionLocked() else { return }
             log.error("verrouillage non effectif, seconde tentative")
-            run("/usr/bin/open", ["-a", "ScreenSaverEngine"])
-            onFailure()
+            journal("Verrouillage non constaté après \(Int(delay)) s, seconde tentative")
+            _ = lockScreenImmediate()
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                if !isSessionLocked() { onFailure() }
+            }
         }
     }
 
