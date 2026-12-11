@@ -11,6 +11,19 @@ struct ContentView: View {
                 Section("État") {
                     Label(statusText, systemImage: statusIcon)
                         .foregroundStyle(statusColor)
+                    if let since = model.macLockedSince {
+                        let time = since.formatted(date: .omitted, time: .standard)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label(model.macLockConfirmed ? "Mac verrouillé" : "Mac probablement verrouillé",
+                                  systemImage: "lock.fill")
+                                .foregroundStyle(.orange)
+                            Text(model.macLockConfirmed
+                                 ? "Verrouillé depuis \(time), confirmé par le Mac. Disparaît quand le Mac est déverrouillé."
+                                 : "Lien perdu à \(time). Sans votre iPhone, le Mac se verrouille environ 15 s plus tard, sauf s'il était en pause.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     if let date = model.lastChallengeAt {
                         LabeledContent("Dernier défi", value: date.formatted(date: .omitted, time: .standard))
                     }

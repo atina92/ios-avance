@@ -181,6 +181,8 @@ final class AgentModel: ObservableObject {
             isSecured = true
             journal("Handshake : réussi, canal chiffré ouvert")
             ble.send(result.finish.encoded())
+            // L'iPhone vient de se reconnecter : il apprend tout de suite l'état réel de la session.
+            sendMacState(ScreenLocker.isSessionLocked() ? .locked : .unlocked)
             if let newPhone = result.newlyPaired { savePairing(newPhone) }
         } catch {
             // Imposteur, mauvaise clé, QR expiré ou déjà utilisé : on coupe et on cherche ailleurs.
@@ -276,7 +278,7 @@ final class AgentModel: ObservableObject {
             journal("Verrouillage du Mac")
             ScreenLocker.lock()
             ScreenLocker.verifyLock { [weak self] in
-                self?.warnings.append("Le verrouillage n'a pas pris effet : vérifiez « Exiger le mot de passe immédiatement ».")
+                self?.warnings.append("Le verrouillage n'a pas pris effet : verrouillez à la main (⌃⌘Q) et envoyez le journal (D6).")
             }
         }
     }
@@ -284,11 +286,27 @@ final class AgentModel: ObservableObject {
     // MARK: - Session macOS
 
     private func observeScreenLock() {
-        DistributedNotificationCenter.default().addObserver(
+        let center = DistributedNotificationCenter.default()
+        center.addObserver(
             forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main
         ) { [weak self] _ in
             self?.record(.screenUnlockedByUser)
+            self?.sendMacState(.unlocked)
         }
+        // Tout verrouillage, par l'agent, par ⌃⌘Q ou par inactivité.
+        center.addObserver(
+            forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.sendMacState(.locked)
+        }
+    }
+
+    /// Informe l'iPhone de l'état de la session, s'il est connecté (sinon rien : il le saura
+    /// au prochain handshake). Information d'affichage seulement côté iPhone.
+    private func sendMacState(_ state: MacLockState) {
+        guard let channel, channel.isOpen, let frame = try? channel.seal(.macState, state.plaintext) else { return }
+        ble.send(frame.encoded())
+        journal("État envoyé à l'iPhone : \(state == .locked ? "verrouillé" : "déverrouillé")")
     }
 
     // MARK: - Pause et désappairage locaux (mot de passe macOS)
